@@ -1,15 +1,17 @@
 # Z01 RoboCup Brain Demo
 
-按参考ZIP的 `src/brain + src/vision + src/interface` 工作区布局整理，使用当前足球源码。没有 `referee_ui/`、`robocup_demo/`、`src/game_controller/`、`src/detection_converter/`。
+[中文](README_CN.md) · [Simulation](#build-and-run-the-simulation)
+
+Use this workspace to build and run the Z01 soccer stack on the robot or in a PC simulation.
 
 ```text
 zl_robocup_brain_demo/
 ├── build.sh / build_no_cuda.sh
 ├── src/
-│   ├── brain/       # 决策、裁判UDP接收、球类型转换
-│   ├── vision/      # 相机图像处理、球与场线检测
-│   └── interface/   # 足球消息接口
-├── third_party/     # 冻结本体接口、ONNX Runtime资源
+│   ├── brain/       # Decision making, GameController UDP receiver and ball message conversion
+│   ├── vision/      # Camera processing, ball detection and field line detection
+│   └── interface/   # Soccer message definitions
+├── third_party/     # Pinned robot interfaces and ONNX Runtime resources
 ├── scripts/
 │   ├── joint_test/nx_ctl.sh
 │   ├── board_configs/
@@ -18,9 +20,9 @@ zl_robocup_brain_demo/
 └── robots.env
 ```
 
-## 编译和启动
+## Build and run on the robot
 
-NX需先有ROS 2 Humble、JetPack/CUDA/TensorRT、相机驱动及原工程依赖；3588保持原固件和本体服务。
+The NX needs ROS 2 Humble, JetPack, CUDA, TensorRT, camera drivers and the original project dependencies. Keep the existing firmware and robot services on the 3588.
 
 ```bash
 cd /home/zl/robotcup_combine
@@ -31,24 +33,68 @@ bash scripts/joint_test/nx_ctl.sh status
 bash scripts/joint_test/nx_ctl.sh stop
 ```
 
-本机目录名为 `zl_robocup_brain_demo`，NX部署位置保持 `/home/zl/robotcup_combine`，以匹配Fleet默认配置。其他路径手动运行时设置 `COMBINE_ROOT`。
+The local checkout is named `zl_robocup_brain_demo`. Deploy to `/home/zl/robotcup_combine` on the NX to match Fleet's default configuration. Set `COMBINE_ROOT` when running manually from another path.
 
-启动、停止、相机、视觉、Brain、裁判接收、位姿上报、看图/存图、身份/模式设置和接管流程保留；本次只调整目录和ROS包启动入口。裁判接收现在使用：
+Use `nx_ctl.sh` to manage the camera, vision, Brain, GameController receiver and pose reporter. Run `bash scripts/joint_test/nx_ctl.sh help` for image capture, player identity, mode selection and operator takeover. To launch the GameController receiver separately, run the following command.
 
 ```bash
 ros2 launch brain game_controller.launch.py
 ```
 
-`nx_ctl.sh`已使用新入口。接收端自动兼容旧HL v12和长沙测试包的HSL v20；状态回传对应使用v2或v4。配置及验收步骤见 [裁判机兼容说明](scripts/game_controller_compatibility.md)。
+`nx_ctl.sh` already uses this entry point. The receiver detects legacy HL v12 and the Changsha HSL v20 test protocol and replies with status packets in v2 and v4 respectively. See the [GameController compatibility guide](scripts/game_controller_compatibility.md) (Chinese) for configuration and acceptance checks.
 
-## 独立工具
+## Standalone tools
 
-- 本版须配套使用相邻的独立 `zl_fleet_brain_demo/` 控制台。旧Fleet内置启动器及探针依赖旧目录，不能直接用于本布局。旧Fleet和原工程没有修改。
-- 调试裁判机继续使用原独立 `referee_ui` 包，无需修改。NX位姿上报器已移到 `scripts/pose_reporter.py`，由nx_ctl启动。
-- 当前独立控制台默认访问NX的 `/home/zl/robotcup_combine`，部署时应匹配。
+- Use the adjacent `zl_fleet_brain_demo/` console. The launchers and probes in older Fleet versions expect the previous directory layout.
+- Use the standalone `referee_ui` package for GameController debugging. On the NX, `nx_ctl.sh` starts the pose reporter at `scripts/pose_reporter.py`.
+- The standalone console expects `/home/zl/robotcup_combine` on the NX by default.
 
-不要将新包与旧工程混合覆盖。停止足球流程后，部署脚本会自动备份移走旧布局，在最终路径重新构建；`--symlink-install`产物不能作为可随意移动的二进制包。本工程已提供适配根目录布局的 `scripts/deploy_new_nx.sh`，单机、多机及首次迁移步骤见 [NX部署说明](scripts/deploy_new_nx.md)。
+Keep the new workspace separate from the old installation. After the soccer processes stop, `scripts/deploy_new_nx.sh` backs up the old layout and rebuilds at the final path. A `--symlink-install` build depends on that path. See the [NX deployment guide](scripts/deploy_new_nx.md) (Chinese) for single-robot and fleet deployments and first-time migration.
 
-## 验证
+## Verification
 
-`python3 scripts/verify_delivery.py`检查文件指纹、目录和启动入口。验证范围及精简说明见 `交付整理说明.md`。本次已使用本机已有依赖编译Brain及裁判接收节点；协议单元测试和本机回环UDP/ROS测试通过。尚未进行NX TensorRT全工程构建及实机验收。
+For a delivery that includes the files listed in `scripts/source_manifest.json`, run `python3 scripts/verify_delivery.py` to check file hashes, the workspace layout and launch entry points.
+
+## Build and run the simulation
+
+> [!IMPORTANT]
+> **For matches, use a PC with an NVIDIA GPU and run the vision models with TensorRT.** CPU-only vision inference can cause noticeable stuttering, especially when both teams run on the same PC. Add `--gpu` to each team launch command.
+
+### First-time setup
+
+On an **Ubuntu 24.04 x86_64** PC with OpenGL support, install the NVIDIA driver, CUDA 12 SDK and TensorRT 10 SDK with `trtexec`.
+
+Run the commands from the client repository root. If you already have the `RCAP_Changsha` branch of `rcssservermj` at `../rcssservermj`, skip the clone step. For another location, set `RCSSSERVERMJ_REPO` to its absolute path in each terminal.
+
+```bash
+read -r -p "rcssservermj repository URL: " RCSSSERVERMJ_URL
+git clone --branch RCAP_Changsha --single-branch "$RCSSSERVERMJ_URL" ../rcssservermj
+```
+
+As a regular user, install the dependencies, build the GPU player and generate the TensorRT engines. Setup uses `sudo` for system packages and downloads dependencies and models from Ubuntu repositories, GitHub, Git LFS and PyPI.
+
+```bash
+bash simulation/scripts/setup_sim.sh
+bash simulation/scripts/prepare_sim_gpu.sh
+```
+
+### Start a match
+
+Open two terminals at the repository root. Start the server and MuJoCo window in the first terminal.
+
+```bash
+bash simulation/scripts/start_sim_server.sh
+```
+
+Start both teams with `--gpu` in the second terminal. The default is Large 3v3.
+
+```bash
+bash simulation/scripts/start_sim_game.sh --gpu
+```
+
+Wait for `Placement complete` for both teams. Focus the MuJoCo window and press **K** for a left-side kickoff or **J** for a right-side kickoff. Stop the players with Ctrl+C before stopping the server.
+
+- For Middle 5v5, add `--field middle --players 5` to both launch commands.
+- For CPU-only play, run `bash simulation/scripts/build_sim.sh` after setup in place of the GPU preparation step. Omit `--gpu` from the team command. The server command stays the same.
+
+See the [simulation guide](simulation/README.md) for separate team launches, headless play, player options and troubleshooting.
